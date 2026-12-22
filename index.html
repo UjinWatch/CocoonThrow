@@ -1,0 +1,262 @@
+<!doctype html><html lang="ja"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no"><title>新宿 コクーンタワー投げ</title>
+<style>
+*{box-sizing:border-box;user-select:none;touch-action:manipulation}
+body{height:100dvh;margin:0;color:#fff;background:linear-gradient(#218dda,#90dafa 42%,#ebfaff 65%);font:900 clamp(14px,1.45vw,22px) "Yu Gothic",Meiryo,sans-serif;overflow:hidden}
+canvas,#veil{position:absolute;inset:0;width:100%;height:100%}
+#veil{background:linear-gradient(90deg,#06284ac9,transparent 70%);pointer-events:none}
+header,footer,#board,.line{display:flex;align-items:center;justify-content:space-between;gap:1vw}
+header,footer{position:absolute;left:4%;right:4%}header{top:4%}footer{bottom:5%;flex-direction:column}
+#brand{font:bold italic 1em Arial;letter-spacing:.1em;text-shadow:0 2px 6px #125}b,em{color:#dbff46}
+button{border:none;border-radius:50px;color:#082544;background:#dcff47;font:inherit;font-weight:1000;cursor:pointer;padding:.84em 2.2em;box-shadow:0 5px #86ac10,0 9px 20px #1234}
+button:active{transform:translateY(3px)}#sound,#pause,#board,#gauge,#result{background:#072443ed;color:white;box-shadow:0 5px 22px #06294430;border:1px solid #ffffff33}
+#sound,#pause{padding:.55em 1em;font-size:.8em}
+main{position:absolute;left:6%;top:49%;transform:translateY(-50%)}
+h1{font-size:min(5.35vw,10vh);line-height:1.12;letter-spacing:-.065em;margin:.22em 0;transform:skew(-7deg);text-shadow:0 .065em #092742;-webkit-text-stroke:.027em}
+small{font-size:.75em;letter-spacing:.13em}p{line-height:1.7;text-shadow:0 2px 5px #123}
+#board{border-radius:16px;padding:.55em 1em;gap:2vw;font-size:.89em}
+#board span{min-width:4em;text-align:center}#board small{display:block;color:#97c9eb}#board .active small{color:#dbff46}
+#read{position:absolute;top:16%;width:100%;filter:drop-shadow(0 1px 4px #1238);text-align:center;text-shadow:0 2px 8px #08385c;font-size:1.2em}
+strong{font:bold italic clamp(38px,5vw,74px) Arial;letter-spacing:-.035em}
+#gauge,#result{border-radius:20px;width:min(92vw,560px);padding:1em 1.4em;text-align:center}
+#track{position:relative;height:1.1em;background:linear-gradient(90deg,#2288d8,#45daf7);border-radius:2em;margin:1em 0}
+#zone,#needle{position:absolute;top:0;height:100%;background:#dcff47}
+#needle{width:5px;height:175%;top:-37%;background:white;box-shadow:0 0 0 2px #072443;border-radius:4px;transform:translateX(-50%)}
+#result{position:absolute;top:51%;left:50%;transform:translate(-50%,-50%);padding:2em}
+#result p{font-size:.9em}
+[hidden]{display:none!important}
+@media(max-aspect-ratio:4/5){
+main{top:12%;transform:none}h1{font-size:min(9vw,5.3vh)}main p{font-size:13px;margin:1vh 0}#begin{position:fixed;bottom:6%;left:15%;width:70%}
+#board{font-size:11px;padding:.6em;gap:1.5vw}header{left:2%;right:2%}#sound,#pause{padding:.65em}#read{top:14%}footer{gap:2vh}
+#veil{background:linear-gradient(#092346aa,transparent 61%)}
+}
+</style>
+<canvas id=game></canvas><div id=veil></div>
+<header><div id=brand><b>◆</b> SHINJUKU　/　THROW 03</div><div id=board hidden></div><div><button id=pause hidden>Ⅱ</button> <button id=sound>♪ ON</button></div></header>
+<main id=intro><small>新宿発　／　３投チャレンジ</small><h1>コクーンタワー<br><em>ぶん投げ！</em></h1><p>新宿の空へ、タワーを飛ばそう。<br>パワーと角度を止めて、３投の合計で勝負！</p><button id=begin>挑戦する　▶</button></main>
+<div id=read hidden></div>
+<footer id=foot hidden><div id=gauge><div class=line><span id=label></span><b id=value></b></div><div id=track><div id=zone></div><div id=needle></div></div><small id=hint></small></div><button id=go>ストップ</button></footer>
+<div id=result hidden></div>
+<script>
+const $=id=>document.getElementById(id),g=$('game').getContext('webgl',{alpha:true,antialias:true})
+if(!g){$('intro').textContent='WebGLを有効にしてください';throw Error('WebGL')}
+let A,portrait
+function resize(){A=innerWidth/innerHeight;portrait=A<.8;let r=Math.min(1.6,devicePixelRatio);g.canvas.width=innerWidth*r;g.canvas.height=innerHeight*r;g.viewport(0,0,g.canvas.width,g.canvas.height)}
+onresize=resize;resize()
+const prog=g.createProgram()
+function shader(type,src){let s=g.createShader(type);g.shaderSource(s,src);g.compileShader(s);if(!g.getShaderParameter(s,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(s));g.attachShader(prog,s)}
+shader(g.VERTEX_SHADER,`attribute vec3 p,n,c;uniform vec4 cam;uniform vec3 eye;varying vec3 color;
+void main(){
+ vec3 v=p-eye;float d=v.x*cos(cam.x)-v.z*sin(cam.x),h=v.y;
+ float z=d*cos(cam.z)-h*sin(cam.z);
+ gl_Position=vec4((v.x*sin(cam.x)+v.z*cos(cam.x))*cam.w,(h*cos(cam.z)+d*sin(cam.z))*1.86,z*1.0002-.22,z);
+ float l=dot(n,normalize(vec3(-.54,.86,.55)));
+ color=mix(c*(.73+.32*max(0.,l)) + vec3(.07,.06,.14)*max(0.,-l),vec3(.78,.91,1.),smoothstep(22.,195.,z));
+}`)
+shader(g.FRAGMENT_SHADER,`precision mediump float;varying vec3 color;void main(){gl_FragColor=vec4(color,1.);}`)
+g.linkProgram(prog);g.useProgram(prog);g.enable(g.DEPTH_TEST)
+const cam=g.getUniformLocation(prog,'cam'),buf=g.createBuffer(),data=new Float32Array(6500000)
+g.bindBuffer(g.ARRAY_BUFFER,buf)
+;['p','n','c'].forEach((s,i)=>{let a=g.getAttribLocation(prog,s);g.enableVertexAttribArray(a);g.vertexAttribPointer(a,3,g.FLOAT,false,36,i*12)})
+const {sin,cos,PI}=Math
+function mesh(m,k,fn){let a=[];for(let i=0;i<m;i++)for(let j=0;j<k;j++)for(let v of [0,1,3,3,1,2])a.push(...fn((i+(v==1||v==2))/m,(j+(v>=2))/k));return a}
+const ball=mesh(14,10,(u,v)=>{let t=u*PI*2,b=(v-.5)*PI,x=sin(t)*cos(b),y=sin(b),z=cos(t)*cos(b);return [x,y,z,x,y,z]})
+const cone=mesh(10,1,(u,v)=>{let t=u*PI*2;return [sin(t)*(1-v),2*v-1,cos(t)*(1-v),sin(t)*.9,.44,cos(t)*.9]})
+let box=[]
+for(let i=0;i<3;i++)for(let s of [-1,1])box.push(...mesh(1,1,(u,v)=>{let p=[s,u*2-1,v*2-1],n=[s,0,0];return [...p.slice(i),...p.slice(0,i),...n.slice(i),...n.slice(0,i)]}))
+let count=0,X=0,Y=0,Z=0,S=1,F=1
+function draw(a,x,y,z,w,h,d,c,r=0){
+ let R=(c>>16)/255,G=(c>>8&255)/255,B=(c&255)/255,l=cos(r),m=sin(r)
+ for(let i=0;i<a.length;i+=6){
+ let u=a[i]*w,v=a[i+1]*h,b=a[i+3],e=a[i+4]
+ data[count++]=X+F*S*(x+l*u-m*v);data[count++]=Y+S*(y+m*u+l*v);data[count++]=Z+F*S*(z+a[i+2]*d)
+ data[count++]=F*(l*b-m*e);data[count++]=m*b+l*e;data[count++]=F*a[i+5];data[count++]=R;data[count++]=G;data[count++]=B
+ }}
+const o=draw.bind(null,ball),q=draw.bind(null,box),tip=draw.bind(null,cone),ink=0x291435,white=0xfff6dc,mint=0x46eda9,red=0xff4156,gold=0xffc333
+function reset(){X=Y=Z=0;S=F=1}
+function hero(t){
+ let step=sin(t*14)
+ for(let i of [-1,1]){
+ o(.27*i,.18+.13*i*step,.05+.23*i*step,.23,.18,.32,ink)
+ o(.47*i,.62,.15*i*step,.17,.31,.18,white,i*.65)
+ o(.62*i,1.76,0,.26,.32,.2,0x139b91,i*-.5)
+ o(.62*i,1.78,.07,.16,.21,.16,mint)
+ }
+ o(0,.65,0,.49,.55,.43,0x178f97);o(0,.61,.29,.36,.38,.17,white)
+ o(.63,.86,-.42,.54,.14,.12,red,.24+sin(t*7)*.15)
+ o(0,.97,0,.59,.2,.52,red);o(0,.84,.5,.13,.14,.12,gold)
+ o(0,1.48,0,.83,.68,.7,white)
+ for(let i of [-1,1]){
+ o(.3*i,1.51,.642,.084,.143,.055,ink);o(.3*i-.018,1.57,.693,.028,.038,.02,0xffffff)
+ o(.49*i,1.35,.55,.125,.063,.045,0xff8993)
+ o(.29*i,1.76,.605,.104,.032,.036,ink,i*.22)
+ o(.085*i,1.34,.698,.105,.031,.026,ink,i*.33)
+ }
+ o(0,1.44,.7,.073,.048,.04,0xc84c52)
+ o(0,1.92,.55,.095,.14,.045,mint)
+ o(0,2.13,0,.075,.21,.07,0x156354,.18)
+ o(.32,2.36,0,.48,.16,.25,mint,.36);o(-.25,2.3,0,.34,.13,.23,0x99ec54,-.33)
+}
+
+const eye=g.getUniformLocation(prog,'eye')
+function camera(x,y,z,d,p,a){
+ g.uniform3f(eye,x-d*cos(p)*cos(a),y+d*sin(p),z+d*cos(p)*sin(a))
+ g.uniform4f(cam,a,0,p,1.86/A)
+}
+function skin(u,v,extra=0){
+ let a=u*PI*2,r=.78-.37*(2*v-1)**2+extra
+ return [r*cos(a),5*v-2.5,r*sin(a),cos(a),.18*(2*v-1),sin(a)]
+}
+const glass=mesh(36,24,(u,v)=>skin(u,v)),rails=[],rings=[],spines=[]
+for(let i=0;i<12;i++){
+ for(let sign of [-1,1])rails.push(...mesh(1,40,(u,v)=>skin(i/12+sign*v*.58+u*.006,v,.019)))
+ if(i%4===0)spines.push(...mesh(3,24,(u,v)=>skin(i/12+.028*u,v,.025)))
+}
+for(let i=0;i<=40;i++)rings.push(...mesh(36,1,(u,v)=>skin(u,i/40+v*.002,.008)))
+function tower(r){
+ for(let [a,c] of [[glass,0x216094],[rings,0x7bb4cc],[rails,0xf2fcff],[spines,0xdceff5]])draw(a,0,0,0,1,1,1,c,r)
+ for(let s of [-1,1])o(-s*2.5*sin(r),s*2.5*cos(r),0,.42,.055,.42,0xf6ffff,r)
+}
+let seed=726
+function rand(){seed=seed*16807%2147483647;return seed/2147483647}
+const trees=mesh(7,5,(u,v)=>{let a=u*PI*2,b=(v-.5)*PI,x=cos(a)*cos(b),y=sin(b),z=sin(a)*cos(b);return [x,y,z,x,y,z]})
+function course(){
+ seed=726
+ for(let j=-4;j<61;j++){
+ let x=j*10
+ if(x<distance-110||x>distance+185)continue
+ q(x,-.14,0,5,.14,92,j%2?0x6cbe68:0x76c66c)
+ q(x,-.08,0,5,.1,12,j%2?0x9adc60:0x8ad458)
+ for(let s of [-1,1]){
+ q(x,.038,11.8*s,5,.017,.065,white)
+ if(j%5===0&&j>=0){
+ q(x,.04,0,.1,.016,11.7,white)
+ q(x,1.15,10*s,.055,1.15,.055,white);q(x+.57,2,10*s,.58,.32,.06,red)
+ }
+ }}
+ for(let i=0;i<245;i++){
+ let x=i*2.6-60,z=(i%2?1:-1)*(16+rand()*10),h=1.6+rand()*2.9
+ if(x<distance-90||x>distance+150)continue
+ q(x,.84,z,.22,.87,.22,0x74472c)
+ draw(trees,x,h*.72,z,h*.46,h*.64,h*.46,[0x248065,0x388b51,0x53a850][i%3])
+ }
+ for(let i=0;i<185;i++){
+ let x=i*3.8-90,z=(i%2?1:-1)*(39+rand()*49),h=7+rand()**2*32
+ if(i>164){x=distance+140+(i%3)*10;z=(i-174)*8}
+ if(x<distance-150||x>distance+180)continue
+ let c=[0x6b92b1,0x96b9ce,0x427599,0x8ca4c0][i%4]
+ q(x,h/2,z,3,h/2,3,c)
+ for(let k=2;k<h;k+=2)q(x,k,z,3.05,.2,3.05,0xc0dce6)
+ if(i%3===0)q(x,h+1,z,1.7,1,1.6,c)
+ }
+ for(let i=0;i<25;i++){
+ let x=distance+90*sin(i*5),z=95*cos(i*5),y=34+18*sin(i*4)
+ for(let j=-1;j<2;j++)draw(trees,x+j*6,y-2*Math.abs(j),z,9,4,8,0xffffff)
+ }
+ if(distance<40){
+ q(-1,.08,0,3,.08,3,0x278466);q(0,.17,0,.075,.01,3,white)
+ let push=stage==='wind'?wind/.42:stage==='fly'?Math.max(0,1-flight*2):0;X=-1.35+push*.67;Y=.16+.38*push;Z=-1.4+.86*push;S=.84;hero(clock*.15+push*.33);reset()
+ }
+}
+let wind=0;let stage='intro',clock=0,phase=0,power=0,angle=0,distance=0,height=2.72,rot=0,shots=[],carry=0,vx=0,vy=0,bounces=0,flight=0,paused=false,muted=false,audio,best=0,trail=[]
+try{best=Number(localStorage.cocoonBest)||0}catch{}
+function beep(f,d=.13,end=f){
+ if(muted||!audio)return
+ let a=audio.createOscillator(),b=audio.createGain();a.frequency.value=f;a.frequency.exponentialRampToValueAtTime(end,audio.currentTime+d);a.connect(b);b.connect(audio.destination);b.gain.value=.085;b.gain.exponentialRampToValueAtTime(.0001,audio.currentTime+d);a.start();a.stop(audio.currentTime+d)
+}
+const total=()=>shots.reduce((a,b)=>a+b,0),m=n=>(n/10).toFixed(1)+' m'
+function board(){
+ $('board').innerHTML=[0,1,2].map(i=>'<span class="'+(i===shots.length?'active':'')+'"><small>第'+(i+1)+'投</small>'+(shots[i]!=null?m(shots[i]):'—')+'</span>').join('')+'<span><small>合計</small><b>'+m(total())+'</b></span>'
+}
+function setup(){
+ stage='power';phase=distance=rot=carry=bounces=flight=0;height=2.72;trail=[]
+ for(let id of ['brand','intro','veil','read','result'])$(id).hidden=true
+ for(let id of ['board','foot','gauge','pause'])$(id).hidden=false
+ board();meter()
+}
+function meter(){
+ let first=stage==='power',v=first?1-Math.abs(phase%2-1):.5-.5*cos(phase*PI)
+ if(first)power=Math.round(35+65*v)
+ else angle=Math.round(10+70*v)
+ $('label').textContent=first?'01　パワー':'02　角度　／　パワー '+power+'%'
+ $('value').textContent=first?power+' %':angle+'°'
+ $('zone').style.cssText=first?'left:88%;width:12%;border-radius:0 2em 2em 0':'left:42%;width:16%'
+ $('needle').style.left=v*100+'%'
+ $('hint').textContent=first?'黄緑を狙ってタップ ／ スペース':'中央の45°を狙ってもう一度！'
+ $('go').textContent=first?'パワーを決定':'角度を決めて投げる！'
+}
+function action(){
+ if(paused)return pauseGame()
+ if(!audio&&window.AudioContext)audio=new AudioContext()
+ audio?.resume()
+ if(stage==='intro'||stage==='rest'||stage==='end'){if(stage==='end')shots=[];setup();beep(550);return}
+ if(stage==='power'){stage='angle';phase=0;meter();beep(740);return}
+ if(stage==='angle'){
+ stage='wind';wind=0;document.getElementById('read').textContent=power+'%　／　'+angle+'°';$('foot').hidden=true;$('read').hidden=false
+ let speed=14+.415*power;vx=speed*cos(angle*PI/180);vy=speed*sin(angle*PI/180);beep(240,.7,1050)
+ }}
+function pauseGame(){
+ if(!['power','angle','fly'].includes(stage))return
+ paused=!paused;$('result').hidden=!paused;$('pause').textContent=paused?'▶':'Ⅱ'
+ $('foot').hidden=paused||stage==='fly'
+ if(paused)$('result').innerHTML='<p>一時停止中</p><button onclick="pauseGame()">再開する</button>'
+}
+$('begin').onclick=$('go').onclick=action;$('pause').onclick=pauseGame
+$('sound').onclick=()=>{$('sound').textContent=(muted=!muted)?'♪ OFF':'♪ ON'}
+onkeydown=e=>{if(e.code==='Space'||e.code==='Enter'){e.preventDefault();if(!e.repeat)action()}else if(e.code==='Escape'&&!e.repeat)pauseGame()}
+document.onvisibilitychange=()=>{if(document.hidden&&!paused)pauseGame()}
+function finish(){
+ shots.push(Math.round(distance*10));board();stage=shots.length===3?'end':'rest'
+ $('pause').hidden=true;$('result').hidden=false;$('read').hidden=true
+ let end=stage==='end',record=end&&total()>best
+ if(record){best=total();try{localStorage.cocoonBest=best}catch{}}
+ $('result').innerHTML='<small>'+(end?'３投の合計　'+(record?'★ 自己ベスト！':''):'第 '+shots.length+' 投　／　飛距離')+'</small><br><strong>'+m(end?total():shots.at(-1))+'</strong><p>'+(end?shots.map((n,i)=>'第'+(i+1)+'投　'+m(n)).join('<br>')+'<br><b>ベスト　'+m(best)+'</b>':'キャリー '+m(carry)+'　＋　ラン '+m(shots.at(-1)-carry)+'<br>パワー '+power+'%　／　角度 '+angle+'°')+'</p><button onclick="action()">'+(end?'もう一度挑戦':'第 '+(shots.length+1)+' 投へ　▶')+'</button>'
+ beep(620,.4,1240)
+}
+function physics(dt){
+ flight+=dt
+ distance+=vx*dt
+ if(bounces<3){
+ vy-=9.81*dt;height+=vy*dt
+ rot=-PI/2*Math.min(1,flight/.85)-2*PI*Math.min(1,flight/(2*(14+.415*power)*sin(angle*PI/180)/9.81))
+ if(bounces)rot=-2.5*PI+.14*sin((height-.78)*2)
+ if(height<=.78&&vy<0){
+ height=.78;bounces++;beep(135,.23,40)
+ if(bounces===1)carry=Math.round(distance*10)
+ vy=-vy*.235;vx*=bounces===1?.39:.78
+ if(vy<.8)bounces=3
+ }
+ }else{rot=-PI*2.5;vx=Math.max(0,vx-7*dt);if(!vx)finish()}
+ if(!trail.length||distance-trail.at(-1)[0]>1.1){trail.push([distance,height]);if(trail.length>65)trail.shift()}
+}
+let last=performance.now()
+function frame(now){
+ let dt=paused?0:Math.min(.12,(now-last)/1000);last=now;clock+=dt
+ if(['power','angle'].includes(stage)){phase+=dt*(stage==='power'?1.15:.95);meter()}
+ if(stage==='wind'){wind+=dt;rot=.24*sin(wind*PI/.42);if(wind>=.42){stage='fly';rot=0}}if(stage==='fly'){
+ let left=dt*(bounces?1:1.55)
+ while(left>0&&stage==='fly'){let step=Math.min(left,.008);physics(step);left-=step}
+ $('read').innerHTML='<small>'+(bounces?'ラン　／　キャリー '+m(carry):vy>0?'上昇中':'落下中')+'</small><br><strong>'+distance.toFixed(1)+'</strong> m'
+ }
+ count=0;g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT)
+ if(stage==='intro')camera(0,portrait?4.1:2.55,portrait?-.43:-1.85*A,portrait?10.8:9.4,.09,.98+.12*sin(clock*.5))
+ else if(stage==='power'||stage==='angle'||stage==='wind')camera(0,portrait?1.68:1.45,portrait?-.48:0,portrait?10.5:9.9,.19,.72)
+ else{
+ let k=Math.min(1,flight/1.6),low=Math.max(0,1-(height-.78)/26)*k
+ camera(distance,height+.58,0,(9.5+10*k-6*low)*Math.max(1,.57/A),.19+k*.34-.31*low,.72-.54*k+.93*low)
+ }
+ course()
+ for(let i=0;i<trail.length-2;i++){let [x,h]=trail[i];o(x,h,0,.095,.095,.095,0xfffead)}
+ X=distance;Y=height
+ tower(rot);reset()
+ draw(trees,distance,.065,0,.69+1.8*Math.abs(sin(rot)),.02,.66,0x408543)
+ if(bounces){
+ q(carry/10,.075,0,.09,.025,6,0xffeb4c)
+ for(let i=0;i<10;i++){let t=Math.min(1,(distance-carry/10)/7);if(t<1)o(carry/10+sin(i*4)*3*t,.2+sin(t*PI)*(i%4),cos(i*4)*3*t,.15,.16,.16,0xfff6ca)}
+ }
+ g.bufferData(g.ARRAY_BUFFER,data.subarray(0,count),g.DYNAMIC_DRAW);g.drawArrays(g.TRIANGLES,0,count/9)
+ requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)
+</script></html>
+
+
